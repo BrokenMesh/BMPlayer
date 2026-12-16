@@ -74,6 +74,10 @@ mod other {
         std::process::exit(0)
     }
     pub fn wait_for_pid(_pid: u32) {}
+    pub fn install_and_exit(_args: &[String]) -> ! {
+        eprintln!("Installation is only available on Windows");
+        std::process::exit(1)
+    }
     pub fn cleanup_old_files() {}
     pub fn thumbs_available() -> bool {
         false
@@ -436,6 +440,34 @@ mod win {
         let c = wide(std::ffi::OsStr::new("BMPlayer"));
         let flags = MB_OK | if error { MB_ICONERROR } else { MB_ICONINFORMATION };
         unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), flags) };
+    }
+
+    /// `--install [--desktop] [--no-start-menu] [--no-open-with] [--no-thumbs] [--quiet]`:
+    /// install or update without the window, then exit (code 1 on failure).
+    pub fn install_and_exit(args: &[String]) -> ! {
+        let has = |f: &str| args.iter().any(|a| a == f);
+        let opts = Options {
+            start_menu: !has("--no-start-menu"),
+            desktop: has("--desktop"),
+            open_with: !has("--no-open-with"),
+            explorer_thumbs: !has("--no-thumbs"),
+        };
+        let update = installed().is_some();
+        match install(&opts, update) {
+            Ok(exe) => {
+                if !has("--quiet") {
+                    message_box(&format!("BMPlayer was {} in {}.", if update { "updated" } else { "installed" }, exe.display()), false);
+                }
+                std::process::exit(0)
+            }
+            Err(err) => {
+                eprintln!("{err}");
+                if !has("--quiet") {
+                    message_box(&format!("Installation failed: {err}"), true);
+                }
+                std::process::exit(1)
+            }
+        }
     }
 
     /// `--uninstall`: remove everything the installer created, then exit.

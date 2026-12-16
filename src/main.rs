@@ -23,6 +23,9 @@ fn main() -> eframe::Result {
     if let Some(pid) = args.iter().find_map(|a| a.strip_prefix("--wait-pid=")).and_then(|p| p.parse().ok()) {
         install::wait_for_pid(pid);
     }
+    if args.iter().any(|a| a == "--install") {
+        install::install_and_exit(&args);
+    }
     if args.iter().any(|a| a == "--uninstall") {
         install::uninstall_and_exit();
     }
