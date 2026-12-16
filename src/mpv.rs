@@ -147,9 +147,38 @@ pub struct Api {
     render_update: unsafe extern "C" fn(*mut MpvRenderContext) -> u64,
     render_render: unsafe extern "C" fn(*mut MpvRenderContext, *mut RenderParam) -> c_int,
     render_free: unsafe extern "C" fn(*mut MpvRenderContext),
+    stream_cb_add_ro: Option<StreamOpenAddFn>,
 }
 
+/// `mpv_stream_cb_info`: filled in by a stream open callback.
+#[repr(C)]
+pub struct StreamCbInfo {
+    pub cookie: *mut c_void,
+    pub read_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    pub seek_fn: Option<unsafe extern "C" fn(*mut c_void, i64) -> i64>,
+    pub size_fn: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
+    pub close_fn: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub cancel_fn: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+pub type StreamOpenFn = unsafe extern "C" fn(*mut c_void, *mut c_char, *mut StreamCbInfo) -> c_int;
+type StreamOpenAddFn = unsafe extern "C" fn(*mut MpvHandle, *const c_char, *mut c_void, StreamOpenFn) -> c_int;
+
+#[allow(dead_code)]
+pub const ERROR_UNSUPPORTED: c_int = -18;
+#[allow(dead_code)]
+pub const ERROR_GENERIC: c_int = -20;
+#[allow(dead_code)]
+pub const ERROR_LOADING_FAILED: c_int = -13;
+
 static API: OnceLock<Result<Arc<Api>, String>> = OnceLock::new();
+static LIB_DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// Look for libmpv in `dir` first. Must be called before the first [`api`] call.
+#[allow(dead_code)]
+pub fn set_library_dir(dir: std::path::PathBuf) {
+    let _ = LIB_DIR.set(dir);
+}
 
 fn candidate_names() -> Vec<std::path::PathBuf> {
     let names: &[&str] = if cfg!(windows) {
@@ -160,6 +189,11 @@ fn candidate_names() -> Vec<std::path::PathBuf> {
         &["libmpv.so.2", "libmpv.so.1", "libmpv.so"]
     };
     let mut out = Vec::new();
+    if let Some(dir) = LIB_DIR.get() {
+        for n in names {
+            out.push(dir.join(n));
+        }
+    }
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) {
         for n in names {
             out.push(dir.join(n));
@@ -176,6 +210,17 @@ pub fn api() -> Result<Arc<Api>, String> {
     API.get_or_init(|| unsafe { load() }).clone()
 }
 
+unsafe fn open_library(path: &std::path::Path) -> Result<libloading::Library, libloading::Error> {
+    #[cfg(windows)]
+    if path.is_absolute() {
+        // Resolve libmpv's own dependencies from its directory, not the host process's.
+        const LOAD_WITH_ALTERED_SEARCH_PATH: u32 = 0x8;
+        return unsafe { libloading::os::windows::Library::load_with_flags(path, LOAD_WITH_ALTERED_SEARCH_PATH) }
+            .map(Into::into);
+    }
+    unsafe { libloading::Library::new(path) }
+}
+
 unsafe fn load() -> Result<Arc<Api>, String> {
     let mut errors = Vec::new();
     let mut lib = None;
@@ -183,7 +228,7 @@ unsafe fn load() -> Result<Arc<Api>, String> {
         if path.is_absolute() && !path.exists() {
             continue;
         }
-        match unsafe { libloading::Library::new(&path) } {
+        match unsafe { open_library(&path) } {
             Ok(l) => {
                 lib = Some(l);
                 break;
@@ -227,6 +272,7 @@ unsafe fn load() -> Result<Arc<Api>, String> {
         render_update: sym!("mpv_render_context_update"),
         render_render: sym!("mpv_render_context_render"),
         render_free: sym!("mpv_render_context_free"),
+        stream_cb_add_ro: unsafe { lib.get::<StreamOpenAddFn>(b"mpv_stream_cb_add_ro\0") }.ok().map(|s| *s),
         _lib: lib,
     };
     Ok(Arc::new(api))
@@ -422,6 +468,19 @@ impl Mpv {
             _ => Event::Other,
         };
         Some(out)
+    }
+
+    /// Register a read-only stream protocol (`proto://...`) served by `open`.
+    ///
+    /// # Safety
+    /// `user_data` must stay valid until this handle is destroyed, and `open`
+    /// must fill `StreamCbInfo` according to the libmpv stream_cb contract.
+    #[allow(dead_code)]
+    pub unsafe fn add_stream_protocol(&self, proto: &str, user_data: *mut c_void, open: StreamOpenFn) -> Result<(), String> {
+        let f = self.api.stream_cb_add_ro.ok_or("libmpv has no stream callback support")?;
+        let p = cstr(proto);
+        let r = unsafe { f(self.handle, p.as_ptr(), user_data, open) };
+        self.check(r)
     }
 
     pub fn poll_event(&self) -> Option<Event> {

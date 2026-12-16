@@ -150,9 +150,26 @@ pub fn play_button(ui: &mut Ui, playing: bool, tooltip: &str) -> Response {
     let p = ui.painter();
     let fill = if resp.hovered() { Color32::from_rgb(255, 156, 82) } else { ACCENT };
     p.circle_filled(rect.center(), side * 0.5 - 2.0, fill);
-    let icon = if playing { egui_phosphor::regular::PAUSE } else { egui_phosphor::regular::PLAY };
-    let off = if playing { Vec2::ZERO } else { Vec2::new(1.5, 0.0) };
-    p.text(rect.center() + off, egui::Align2::CENTER_CENTER, icon, FontId::proportional(22.0), Color32::from_rgb(20, 20, 20));
+    // Drawn as shapes: font glyphs carry side bearings that push them off center.
+    let ink = Color32::from_rgb(20, 20, 20);
+    let c = rect.center();
+    if playing {
+        let (bar_w, bar_h, gap) = (4.0, 15.0, 4.0);
+        for dx in [-(gap * 0.5 + bar_w * 0.5), gap * 0.5 + bar_w * 0.5] {
+            let r = Rect::from_center_size(c + Vec2::new(dx, 0.0), Vec2::new(bar_w, bar_h));
+            p.rect_filled(r, CornerRadius::same(1), ink);
+        }
+    } else {
+        // Equilateral-ish triangle whose centroid sits on the circle's center.
+        let h = 16.0;
+        let w = h * 0.866;
+        let pts = vec![
+            Pos2::new(c.x - w / 3.0, c.y - h * 0.5),
+            Pos2::new(c.x - w / 3.0, c.y + h * 0.5),
+            Pos2::new(c.x + w * 2.0 / 3.0, c.y),
+        ];
+        p.add(egui::Shape::convex_polygon(pts, ink, egui::Stroke::NONE));
+    }
     resp.on_hover_text(tooltip)
 }
 

@@ -81,10 +81,12 @@ impl App {
     fn center_buttons(&mut self, ui: &mut Ui, rect: Rect) {
         let ctx = ui.ctx().clone();
         let kind = self.current_kind();
-        // Center the group: compute its width first.
+        // Center the group on its width as measured in the previous frame.
         let av = matches!(kind, Some(Kind::Video | Kind::Audio));
-        let group_w = if av { 36.0 + 40.0 + 46.0 + 40.0 + 36.0 + 4.0 * 6.0 } else { 36.0 * 5.0 + 4.0 * 6.0 };
+        let width_id = egui::Id::unique(("center-group-width", av));
+        let group_w: f32 = ctx.data(|d| d.get_temp(width_id)).unwrap_or(if av { 210.0 } else { 190.0 });
         ui.add_space(((rect.width() - group_w) * 0.5).max(0.0));
+        let start = ui.cursor().min.x;
         let has_prev = self.has_neighbour(-1);
         let has_next = self.has_neighbour(1);
         if ui_util::icon_button_ex(ui, icon::SKIP_BACK, 20.0, "Previous file (PageUp)", false, has_prev).clicked() {
@@ -118,8 +120,14 @@ impl App {
                 self.zoom_image(&ctx, 1.25);
             }
         }
-        if ui_util::icon_button_ex(ui, icon::SKIP_FORWARD, 20.0, "Next file (PageDown)", false, has_next).clicked() {
+        let last = ui_util::icon_button_ex(ui, icon::SKIP_FORWARD, 20.0, "Next file (PageDown)", false, has_next);
+        if last.clicked() {
             self.navigate(&ctx, 1);
+        }
+        let measured = last.rect.right() - start;
+        if (measured - group_w).abs() > 0.5 {
+            ctx.data_mut(|d| d.insert_temp(width_id, measured));
+            ctx.request_repaint();
         }
     }
 

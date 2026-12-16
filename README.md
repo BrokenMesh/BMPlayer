@@ -29,6 +29,10 @@ what you watched is not.
   media overlay (SMTC on Windows, MPRIS on Linux).
 - Single instance: opening another file reuses the running window.
 - "Open with" registration for the current user (Settings → System).
+- Windows: installs itself for the current user (no administrator rights), offers updates when a
+  newer download is started, and uninstalls from Settings → Apps.
+- Windows Explorer thumbnails for every video format mpv can play (HEVC, AV1, MKV, ...) via a
+  thumbnail provider DLL.
 
 ## Keyboard shortcuts
 
@@ -61,13 +65,30 @@ what you watched is not.
 | `Ctrl+,` | Settings |
 | `F1` | This list |
 
+## Installing on Windows
+
+Download the `BMPlayer-windows-x64` artifact from the latest CI run, unzip it and start `BMPlayer.exe`.
+It offers to install itself into `%LOCALAPPDATA%\Programs\BMPlayer` with:
+
+- Start menu shortcut (desktop shortcut optional)
+- an entry in Settings → Apps with an uninstaller
+- "Open with" registration for media files
+- video frames as Explorer thumbnails
+
+Starting a newer download later offers to update the installed copy; settings are kept.
+Set `BMPLAYER_NO_INSTALL=1` to run a copy without the prompt.
+
+If Explorer still shows icons after turning thumbnails on, clear its cache once:
+Disk Cleanup → Thumbnails.
+
 ## Running
 
 BMPlayer loads libmpv when it starts.
 
-- **Windows:** put `libmpv-2.dll` next to `BMPlayer.exe`. The CI build in `.github/workflows/build.yml`
-  produces a ready folder (artifact `BMPlayer-windows-x64`). The DLL comes from the `mpv-dev-x86_64-*.7z`
-  archives of [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases).
+- **Windows:** `libmpv-2.dll` must be next to `BMPlayer.exe` (and `bmthumb.dll`). The CI build in
+  `.github/workflows/build.yml` produces a ready folder (artifact `BMPlayer-windows-x64`). The DLL comes
+  from the `mpv-dev-x86_64-*.7z` archives of
+  [shinchiro/mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-cmake/releases).
 - **Linux:** install libmpv (`libmpv2` on Debian/Ubuntu, `mpv-libs` on Fedora, `mpv` on Arch).
 - **macOS:** `brew install mpv`; not tested.
 
@@ -80,11 +101,12 @@ Pass files or folders on the command line: `bmplayer movie.mkv` or `bmplayer ~/P
 Rust 1.95 or newer.
 
 ```bash
-cargo build --release
+cargo build --release --workspace
 ```
 
 The executable is `target/release/bmplayer` (`bmplayer.exe` on Windows). On Windows the icon in
-`assets/icon.ico` is embedded at build time.
+`assets/icon.ico` is embedded at build time, and `target/release/bmthumb.dll` is the Explorer
+thumbnail provider (crate `thumbnailer/`).
 
 ### Environment variables
 

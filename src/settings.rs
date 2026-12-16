@@ -48,6 +48,10 @@ pub struct Settings {
     pub media_keys: bool,
     pub window_size: Option<[f32; 2]>,
     pub maximized: bool,
+    /// Never offer to install this copy (Windows).
+    pub never_offer_install: bool,
+    /// Build time of an update the user chose to skip.
+    pub skip_update_build: u64,
 }
 
 impl Default for Settings {
@@ -76,6 +80,8 @@ impl Default for Settings {
             media_keys: true,
             window_size: None,
             maximized: false,
+            never_offer_install: false,
+            skip_update_build: 0,
         }
     }
 }

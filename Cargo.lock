@@ -421,7 +421,7 @@ dependencies = [
 
 [[package]]
 name = "bmplayer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dirs",
  "eframe",
@@ -435,9 +435,20 @@ dependencies = [
  "serde",
  "serde_json",
  "souvlaki",
+ "windows",
  "windows-sys 0.61.2",
  "winreg",
  "winresource",
+]
+
+[[package]]
+name = "bmthumb"
+version = "0.2.0"
+dependencies = [
+ "libloading 0.9.1",
+ "serde_json",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

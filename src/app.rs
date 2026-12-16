@@ -47,6 +47,10 @@ pub struct App {
     media_keys: Option<MediaKeys>,
     pending_open: Vec<PathBuf>,
     initialized: bool,
+    pub(crate) install_offer: Option<crate::install::Offer>,
+    pub(crate) install_opts: crate::install::Options,
+    pub(crate) install_error: Option<String>,
+    pub(crate) confirm_uninstall: bool,
 }
 
 impl App {
@@ -83,6 +87,11 @@ impl App {
             eprintln!("{e}");
         }
 
+        let install_offer = match crate::install::offer() {
+            Some(crate::install::Offer::Install) if settings.never_offer_install => None,
+            Some(crate::install::Offer::Update(_)) if settings.skip_update_build == crate::install::BUILD_TIME => None,
+            o => o,
+        };
         let workers = std::thread::available_parallelism().map(|n| n.get() / 2).unwrap_or(2).clamp(2, 4);
         App {
             saved_settings: settings.clone(),
@@ -112,6 +121,10 @@ impl App {
             media_keys: None,
             pending_open: paths,
             initialized: false,
+            install_offer,
+            install_opts: Default::default(),
+            install_error: None,
+            confirm_uninstall: false,
         }
     }
 

@@ -47,6 +47,12 @@ impl App {
         if self.show_settings {
             self.settings_window(ctx);
         }
+        if self.install_offer.is_some() {
+            self.install_window(ctx);
+        }
+        if self.confirm_uninstall {
+            self.uninstall_window(ctx);
+        }
         if self.show_help {
             let mut open = true;
             egui::Window::new(format!("{}  Keyboard shortcuts", icon::KEYBOARD))
@@ -66,6 +72,124 @@ impl App {
                     });
                 });
             self.show_help = open;
+        }
+    }
+
+    fn install_window(&mut self, ctx: &egui::Context) {
+        use crate::install::{self, Offer};
+        let Some(offer) = self.install_offer.clone() else { return };
+        let update = matches!(offer, Offer::Update(_));
+        let title = if update { "Update BMPlayer" } else { "Install BMPlayer" };
+        let mut action: Option<u8> = None; // 0 = install, 1 = not now, 2 = never / skip
+        egui::Window::new(format!("{}  {title}", icon::DOWNLOAD_SIMPLE))
+            .collapsible(false)
+            .resizable(false)
+            .default_width(440.0)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_max_width(440.0);
+                match &offer {
+                    Offer::Install => {
+                        ui.label("BMPlayer is running from a downloaded folder. Install it for your account? No administrator rights are needed.");
+                        ui.add_space(4.0);
+                        if let Some(d) = install::install_dir() {
+                            ui.label(RichText::new(d.display().to_string()).small().color(TEXT_DIM));
+                        }
+                        ui.add_space(6.0);
+                        let o = &mut self.install_opts;
+                        ui.checkbox(&mut o.start_menu, "Start menu shortcut");
+                        ui.checkbox(&mut o.desktop, "Desktop shortcut");
+                        ui.checkbox(&mut o.open_with, "Add to \"Open with\" for media files");
+                        ui.add_enabled_ui(install::thumbs_available(), |ui| {
+                            ui.checkbox(&mut o.explorer_thumbs, "Show video frames as thumbnails in Explorer");
+                        });
+                        ui.label(
+                            RichText::new("Uninstall any time from Settings → Apps, or from BMPlayer's settings.")
+                                .small()
+                                .color(TEXT_DIM),
+                        );
+                    }
+                    Offer::Update(old) => {
+                        ui.label("An older BMPlayer is installed. Replace it with this version? Your settings are kept.");
+                        ui.add_space(4.0);
+                        egui::Grid::new("upd").num_columns(2).show(ui, |ui| {
+                            ui.label(RichText::new("Installed").color(TEXT_DIM));
+                            ui.label(old);
+                            ui.end_row();
+                            ui.label(RichText::new("This version").color(TEXT_DIM));
+                            ui.label(install::build_label());
+                            ui.end_row();
+                        });
+                    }
+                }
+                if let Some(e) = &self.install_error {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(e).color(egui::Color32::from_rgb(255, 110, 110)));
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let main = egui::Button::new(RichText::new(if update { "Update" } else { "Install" }).color(egui::Color32::BLACK))
+                        .fill(ACCENT);
+                    if ui.add(main).clicked() {
+                        action = Some(0);
+                    }
+                    if ui.button("Not now").clicked() {
+                        action = Some(1);
+                    }
+                    if ui.button(if update { "Skip this version" } else { "Don't ask again" }).clicked() {
+                        action = Some(2);
+                    }
+                });
+            });
+        match action {
+            Some(0) => match install::install(&self.install_opts, update) {
+                Ok(exe) => {
+                    let paths: Vec<_> = self.current.iter().map(|(p, _)| p.clone()).collect();
+                    match install::relaunch(&exe, &paths) {
+                        Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                        Err(e) => self.install_error = Some(format!("Installed, but could not start it: {e}")),
+                    }
+                    self.install_offer = None;
+                }
+                Err(e) => self.install_error = Some(format!("Installation failed: {e}")),
+            },
+            Some(1) => self.install_offer = None,
+            Some(2) => {
+                if update {
+                    self.settings.skip_update_build = install::BUILD_TIME;
+                } else {
+                    self.settings.never_offer_install = true;
+                }
+                self.install_offer = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn uninstall_window(&mut self, ctx: &egui::Context) {
+        let mut close = false;
+        egui::Window::new("Uninstall BMPlayer")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.label("Remove BMPlayer, its shortcuts, file associations and Explorer previews? Settings are kept.");
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Uninstall").clicked() {
+                        match crate::install::start_uninstall() {
+                            Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+                            Err(e) => self.settings_msg = Some(format!("Failed: {e}")),
+                        }
+                        close = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        if close {
+            self.confirm_uninstall = false;
         }
     }
 
@@ -279,13 +403,50 @@ impl App {
                 crate::platform::open_default_apps();
             }
         });
+        if cfg!(windows) {
+            ui.add_space(4.0);
+            match crate::install::installed() {
+                Some((dir, label)) => {
+                    ui.label(RichText::new(format!("Installed: {label} in {}", dir.display())).small().color(TEXT_DIM));
+                    ui.horizontal(|ui| {
+                        if !crate::install::is_installed_copy() && ui.button("Update installed copy…").clicked() {
+                            self.install_offer = Some(crate::install::Offer::Update(label.clone()));
+                            self.install_error = None;
+                        }
+                        if ui.button("Uninstall…").clicked() {
+                            self.confirm_uninstall = true;
+                        }
+                    });
+                }
+                None => {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Not installed").small().color(TEXT_DIM));
+                        if ui.button(format!("{}  Install…", icon::DOWNLOAD_SIMPLE)).clicked() {
+                            self.install_offer = Some(crate::install::Offer::Install);
+                            self.install_error = None;
+                        }
+                    });
+                }
+            }
+            let mut thumbs = crate::install::thumbs_registered();
+            let resp = ui.add_enabled(
+                crate::install::thumbs_available(),
+                egui::Checkbox::new(&mut thumbs, "Show video frames as thumbnails in Explorer"),
+            );
+            if resp.changed() {
+                self.settings_msg = Some(match crate::install::set_thumbs(thumbs) {
+                    Ok(m) => m,
+                    Err(e) => format!("Failed: {e}"),
+                });
+            }
+        }
         if let Some(m) = &self.settings_msg {
             ui.label(RichText::new(m).small().color(TEXT_DIM));
         }
 
         section(ui, "About");
         let mpv = crate::mpv::api().map(|a| format!("libmpv client API {}", a.version_string())).unwrap_or_else(|e| e);
-        ui.label(RichText::new(format!("BMPlayer {}  ·  {}", env!("CARGO_PKG_VERSION"), mpv)).small().color(TEXT_DIM));
+        ui.label(RichText::new(format!("BMPlayer {}  ·  {}", crate::install::build_label(), mpv)).small().color(TEXT_DIM));
         ui.label(RichText::new("No playback history is stored. Only these settings are saved.").small().color(TEXT_DIM));
     }
 }

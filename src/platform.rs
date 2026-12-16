@@ -110,6 +110,10 @@ mod assoc {
 
     pub fn register() -> Result<String, String> {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        register_for(&exe)
+    }
+
+    pub fn register_for(exe: &std::path::Path) -> Result<String, String> {
         let exe = exe.to_string_lossy();
         let cmd = format!("\"{exe}\" \"%1\"");
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -236,3 +240,5 @@ mod assoc {
 }
 
 pub use assoc::{open_default_apps, register as register_file_types, unregister as unregister_file_types};
+#[cfg(windows)]
+pub use assoc::register_for as register_file_types_for;

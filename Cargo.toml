@@ -1,10 +1,13 @@
 [package]
 name = "bmplayer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "A fast, simple media player and viewer for videos and images"
 license = "MIT"
+
+[workspace]
+members = [".", "thumbnailer"]
 
 [dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts", "system_fonts", "x11", "wayland"] }
@@ -22,7 +25,8 @@ raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Shell"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_System_Com", "Win32_UI_Shell"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

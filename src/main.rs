@@ -5,6 +5,7 @@ mod controls;
 mod dialogs;
 mod gallery;
 mod imageview;
+mod install;
 mod ipc;
 mod media;
 mod media_keys;
@@ -18,6 +19,17 @@ mod ui_util;
 use std::path::PathBuf;
 
 fn main() -> eframe::Result {
+    let args: Vec<String> = std::env::args_os().map(|a| a.to_string_lossy().into_owned()).collect();
+    if let Some(pid) = args.iter().find_map(|a| a.strip_prefix("--wait-pid=")).and_then(|p| p.parse().ok()) {
+        install::wait_for_pid(pid);
+    }
+    if args.iter().any(|a| a == "--uninstall") {
+        install::uninstall_and_exit();
+    }
+    if install::is_installed_copy() {
+        install::cleanup_old_files();
+    }
+
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).filter(|a| !a.to_string_lossy().starts_with("--")).map(PathBuf::from).collect();
     let paths: Vec<PathBuf> = paths.into_iter().map(|p| std::path::absolute(&p).unwrap_or(p)).collect();
     let settings = settings::Settings::load();

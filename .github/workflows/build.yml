@@ -16,10 +16,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Test
-        run: cargo test --release
+        run: cargo test --workspace --release
 
       - name: Build
-        run: cargo build --release
+        run: |
+          cargo build --release --workspace
+          cargo build --release -p bmthumb --examples
 
       - name: Download libmpv
         shell: pwsh
@@ -28,13 +30,32 @@ jobs:
         run: |
           gh release download --repo shinchiro/mpv-winbuild-cmake --pattern "mpv-dev-x86_64-2*.7z" --dir mpv
           7z x (Get-ChildItem mpv\*.7z | Select-Object -First 1).FullName -ompv\dev -y
+          Copy-Item (Get-ChildItem -Recurse mpv\dev -Filter libmpv-2.dll | Select-Object -First 1).FullName target\release\
+
+      # Drive bmthumb.dll through COM the way Explorer does.
+      - name: Thumbnail provider test (COM)
+        run: target\release\examples\com_test.exe direct target\release\bmthumb.dll thumbnailer\tests\data\sample-hevc.mkv
+
+      # Register it for .mkv and ask the Windows shell for a thumbnail.
+      - name: Thumbnail provider test (shell)
+        shell: pwsh
+        run: |
+          $clsid = "{7353244B-04FE-440D-8213-3E16343BC572}"
+          $dll = (Resolve-Path target\release\bmthumb.dll).Path
+          reg add "HKCU\Software\Classes\CLSID\$clsid\InprocServer32" /ve /d "$dll" /f
+          reg add "HKCU\Software\Classes\CLSID\$clsid\InprocServer32" /v ThreadingModel /d Apartment /f
+          reg add "HKCU\Software\Classes\.mkv\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}" /ve /d $clsid /f
+          $video = (Resolve-Path thumbnailer\tests\data\sample-hevc.mkv).Path
+          target\release\examples\com_test.exe shell $video
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Package
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist\BMPlayer | Out-Null
           Copy-Item target\release\bmplayer.exe dist\BMPlayer\BMPlayer.exe
-          Copy-Item (Get-ChildItem -Recurse mpv\dev -Filter libmpv-2.dll | Select-Object -First 1).FullName dist\BMPlayer\
+          Copy-Item target\release\bmthumb.dll dist\BMPlayer\
+          Copy-Item target\release\libmpv-2.dll dist\BMPlayer\
           Copy-Item README.md dist\BMPlayer\
 
       - uses: actions/upload-artifact@v4
@@ -55,7 +76,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libdbus-1-dev
 
       - name: Test
-        run: cargo test
+        run: cargo test --workspace
 
       - name: Build
         run: cargo build --release
