@@ -1,0 +1,61 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Download libmpv
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo shinchiro/mpv-winbuild-cmake --pattern "mpv-dev-x86_64-2*.7z" --dir mpv
+          7z x (Get-ChildItem mpv\*.7z | Select-Object -First 1).FullName -ompv\dev -y
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist\BMPlayer | Out-Null
+          Copy-Item target\release\bmplayer.exe dist\BMPlayer\BMPlayer.exe
+          Copy-Item (Get-ChildItem -Recurse mpv\dev -Filter libmpv-2.dll | Select-Object -First 1).FullName dist\BMPlayer\
+          Copy-Item README.md dist\BMPlayer\
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BMPlayer-windows-x64
+          path: dist/BMPlayer
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: System packages
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libdbus-1-dev
+
+      - name: Test
+        run: cargo test
+
+      - name: Build
+        run: cargo build --release
