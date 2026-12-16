@@ -44,14 +44,19 @@ mod win {
     pub fn run() -> Result<(), String> {
         let args: Vec<String> = std::env::args().collect();
         unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().map_err(|e| e.to_string())? };
-        let t = std::time::Instant::now();
-        let bmp = match args.get(1).map(String::as_str) {
-            Some("direct") => direct(&args[2], &args[3])?,
-            Some("shell") => shell(&args[2])?,
-            _ => return Err("usage: com_test direct <dll> <video> | shell <video>".into()),
-        };
+        // Twice: the first call includes loading libmpv.
+        let mut bmp = HBITMAP::default();
+        for _ in 0..2 {
+            let t = std::time::Instant::now();
+            bmp = match args.get(1).map(String::as_str) {
+                Some("direct") => direct(&args[2], &args[3])?,
+                Some("shell") => shell(&args[2])?,
+                _ => return Err("usage: com_test direct <dll> <video> | shell <video>".into()),
+            };
+            println!("got a thumbnail in {:?}", t.elapsed());
+        }
         let (w, h, pixels) = read_bitmap(bmp)?;
-        println!("thumbnail {w}x{h} in {:?}", t.elapsed());
+        println!("thumbnail {w}x{h}");
         let first = &pixels[..4];
         let distinct = pixels.chunks_exact(4).filter(|p| p[..3] != first[..3]).count();
         let lit = pixels.chunks_exact(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 60).count();
