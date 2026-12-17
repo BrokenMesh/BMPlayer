@@ -442,7 +442,7 @@ impl Gallery {
                         p.image(tex.id(), fit, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                     }
                     (k, _) => {
-                        p.text(tr.center(), Align2::CENTER_CENTER, kind_icon(k), FontId::proportional(22.0), TEXT_DIM);
+                        ui_util::paint_icon(p, tr.center(), kind_icon(k), 22.0, TEXT_DIM);
                     }
                 }
                 x += widths[0];
@@ -533,16 +533,16 @@ fn paint_tile(
             }
         }
         (Some(k), Some(t)) => {
-            p.text(thumb_rect.center(), Align2::CENTER_CENTER, kind_icon(Some(k)), FontId::proportional(40.0), TEXT_DIM);
+            ui_util::paint_icon(p, thumb_rect.center(), kind_icon(Some(k)), 40.0, TEXT_DIM);
             if let Some(d) = t.duration {
                 badge(p, thumb_rect, &media::format_time(d));
             }
         }
         (Some(k), None) => {
-            p.text(thumb_rect.center(), Align2::CENTER_CENTER, kind_icon(Some(k)), FontId::proportional(32.0), Color32::from_gray(70));
+            ui_util::paint_icon(p, thumb_rect.center(), kind_icon(Some(k)), 32.0, Color32::from_gray(70));
         }
         (None, _) => {
-            p.text(thumb_rect.center(), Align2::CENTER_CENTER, icon::FOLDER, FontId::proportional(56.0), Color32::from_rgb(230, 180, 80));
+            ui_util::paint_icon(p, thumb_rect.center(), icon::FOLDER, 56.0, Color32::from_rgb(230, 180, 80));
         }
     }
     if is_current {

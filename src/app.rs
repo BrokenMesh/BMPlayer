@@ -1007,7 +1007,7 @@ pub fn file_name(p: &Path) -> String {
 
 pub fn centered_message(ui: &mut egui::Ui, rect: Rect, ic: &str, text: &str) {
     let p = ui.painter();
-    p.text(rect.center() - Vec2::new(0.0, 24.0), egui::Align2::CENTER_CENTER, ic, egui::FontId::proportional(56.0), TEXT_DIM);
+    crate::ui_util::paint_icon(p, rect.center() - Vec2::new(0.0, 24.0), ic, 56.0, TEXT_DIM);
     let galley = p.layout(text.to_string(), egui::FontId::proportional(15.0), TEXT_DIM, rect.width() - 60.0);
     p.galley(Pos2::new(rect.center().x - galley.size().x * 0.5, rect.center().y + 16.0), galley, TEXT_DIM);
 }

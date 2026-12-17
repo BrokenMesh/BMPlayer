@@ -136,7 +136,7 @@ impl App {
         let av = self.is_av();
         // Right-to-left: the first added is the rightmost.
         let more = ui_util::icon_button(ui, icon::DOTS_THREE, 22.0, "More options");
-        egui::Popup::menu(&more).show(|ui| self.more_menu(ui));
+        egui::Popup::menu(&more).style(ui_util::menu_style).show(|ui| self.more_menu(ui));
 
         let (fs_icon, fs_tip) = if self.fullscreen { (icon::ARROWS_IN, "Exit fullscreen (F)") } else { (icon::ARROWS_OUT, "Fullscreen (F)") };
         if ui_util::icon_button(ui, fs_icon, 20.0, fs_tip).clicked() {
@@ -170,6 +170,7 @@ impl App {
         let has_subs = player.state.tracks_of(TrackType::Sub).next().is_some();
         let cc = ui_util::icon_button_ex(ui, icon::CLOSED_CAPTIONING, 20.0, "Subtitles and audio tracks", has_subs && player.state.tracks_of(TrackType::Sub).any(|t| t.selected), true);
         egui::Popup::menu(&cc)
+            .style(ui_util::menu_style)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show(|ui| self.tracks_menu(ui));
 
@@ -178,7 +179,7 @@ impl App {
         let speed = player.state.speed;
         if has_chapters {
             let ch = ui_util::icon_button(ui, icon::LIST_BULLETS, 20.0, "Chapters (Shift+PageUp/PageDown)");
-            egui::Popup::menu(&ch).show(|ui| self.chapters_menu(ui));
+            egui::Popup::menu(&ch).style(ui_util::menu_style).show(|ui| self.chapters_menu(ui));
         }
         if (speed - 1.0).abs() > 0.001 {
             ui.label(RichText::new(format!("{speed:.2}x")).color(ACCENT));
@@ -187,14 +188,15 @@ impl App {
 
     fn tracks_menu(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        ui.set_min_width(300.0);
+        // Fixed width: the right-aligned delay controls would otherwise stretch the menu.
+        ui.set_width(340.0);
         let mut load_sub = false;
         let Some(p) = self.player.as_mut() else { return };
         let subs: Vec<_> = p.state.tracks_of(TrackType::Sub).cloned().collect();
         let audio: Vec<_> = p.state.tracks_of(TrackType::Audio).cloned().collect();
         let video: Vec<_> = p.state.tracks_of(TrackType::Video).filter(|t| !t.album_art).cloned().collect();
 
-        ui.label(RichText::new("Subtitles").strong());
+        menu_heading(ui, "Subtitles");
         let none_selected = !subs.iter().any(|t| t.selected);
         if ui.selectable_label(none_selected, "Off").clicked() {
             p.select_track(TrackType::Sub, None);
@@ -210,9 +212,9 @@ impl App {
         delay_row(ui, "Subtitle delay", p.state.sub_delay, |d| p.set_sub_delay(d));
 
         ui.separator();
-        ui.label(RichText::new("Audio").strong());
+        menu_heading(ui, "Audio");
         if audio.is_empty() {
-            ui.label(RichText::new("No audio").color(TEXT_DIM));
+            ui_util::menu_row(ui, |ui| ui.label(RichText::new("No audio").color(TEXT_DIM)));
         }
         for t in &audio {
             if ui.selectable_label(t.selected, t.label()).clicked() {
@@ -223,7 +225,7 @@ impl App {
 
         if video.len() > 1 {
             ui.separator();
-            ui.label(RichText::new("Video").strong());
+            menu_heading(ui, "Video");
             for t in &video {
                 if ui.selectable_label(t.selected, t.label()).clicked() {
                     p.select_track(TrackType::Video, Some(t.id));
@@ -271,12 +273,12 @@ impl App {
                     }
                     ui.separator();
                     let mut sp = p.state.speed;
-                    if ui.add(egui::Slider::new(&mut sp, 0.25..=4.0).step_by(0.05).suffix("x")).changed() {
+                    if ui_util::menu_row(ui, |ui| ui.add(egui::Slider::new(&mut sp, 0.25..=4.0).step_by(0.05).suffix("x"))).changed() {
                         p.set_speed(sp);
                     }
                 });
                 ui.menu_button(format!("{}  Video", icon::FILM_STRIP), |ui| {
-                    ui.label(RichText::new("Aspect ratio").color(TEXT_DIM));
+                    menu_heading(ui, "Aspect ratio");
                     for a in Aspect::ALL {
                         if ui.selectable_label(p.aspect == a, a.label()).clicked() {
                             p.set_aspect(a);
@@ -284,7 +286,7 @@ impl App {
                     }
                     ui.separator();
                     let mut fill = p.fill;
-                    if ui.add(egui::Checkbox::new(&mut fill, "Fill (zoom to crop)")).changed() {
+                    if ui_util::menu_row(ui, |ui| ui.add(egui::Checkbox::new(&mut fill, "Fill (zoom to crop)"))).changed() {
                         p.set_fill(fill);
                     }
                     if ui.add(egui::Button::new(format!("{}  Video enhancements…", icon::SLIDERS)).shortcut_text("Ctrl+Shift+V")).clicked() {
@@ -295,7 +297,7 @@ impl App {
                 let p = self.player.as_mut().unwrap();
                 ui.menu_button(format!("{}  Audio", icon::SPEAKER_HIGH), |ui| {
                     let mut n = p.normalize;
-                    if ui.checkbox(&mut n, "Normalize loudness").on_hover_text("Evens out quiet dialogue and loud scenes").changed() {
+                    if ui_util::menu_row(ui, |ui| ui.checkbox(&mut n, "Normalize loudness")).on_hover_text("Evens out quiet dialogue and loud scenes").changed() {
                         p.set_normalize(n);
                         self.settings.normalize_audio = n;
                     }
@@ -308,11 +310,13 @@ impl App {
                         load_sub = true;
                     }
                     delay_row(ui, "Subtitle delay", p.state.sub_delay, |d| p.set_sub_delay(d));
-                    ui.horizontal(|ui| {
-                        ui.label("Size");
-                        if ui.add(egui::Slider::new(&mut self.settings.sub_scale, 0.5..=2.5).step_by(0.05)).changed() {
-                            let _ = p.mpv.set_f64("sub-scale", self.settings.sub_scale);
-                        }
+                    ui_util::menu_row(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("Size");
+                            if ui.add(egui::Slider::new(&mut self.settings.sub_scale, 0.5..=2.5).step_by(0.05)).changed() {
+                                let _ = p.mpv.set_f64("sub-scale", self.settings.sub_scale);
+                            }
+                        });
                     });
                 });
                 if load_sub {
@@ -512,8 +516,12 @@ impl App {
     }
 }
 
+fn menu_heading(ui: &mut Ui, text: &str) {
+    ui_util::menu_row(ui, |ui| ui.label(RichText::new(text).strong().color(TEXT_DIM)));
+}
+
 fn delay_row(ui: &mut Ui, label: &str, value: f64, mut set: impl FnMut(f64)) {
-    ui.horizontal(|ui| {
+    ui_util::menu_row(ui, |ui| ui.horizontal(|ui| {
         ui.label(label);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.small_button("+").clicked() {
@@ -527,7 +535,7 @@ fn delay_row(ui: &mut Ui, label: &str, value: f64, mut set: impl FnMut(f64)) {
                 set(0.0);
             }
         });
-    });
+    }));
 }
 
 pub fn open_in_file_manager(dir: &std::path::Path) {

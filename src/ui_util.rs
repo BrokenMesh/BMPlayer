@@ -114,6 +114,38 @@ pub fn wheel_lines(ctx: &egui::Context) -> f32 {
     })
 }
 
+/// Paint `text` (usually a single icon glyph) so that its visible ink is centered on `center`.
+///
+/// `Align2::CENTER_CENTER` centers the font's line box instead, which leaves icon glyphs a few
+/// pixels low and slightly off to one side.
+pub fn paint_icon(p: &egui::Painter, center: Pos2, text: &str, size: f32, color: Color32) {
+    let galley = p.layout_no_wrap(text.to_string(), FontId::proportional(size), color);
+    let ink = galley.mesh_bounds;
+    let ink_center = if ink.is_positive() { ink.center().to_vec2() } else { galley.size() * 0.5 };
+    let ppp = p.pixels_per_point();
+    let pos = ((center - ink_center).to_vec2() * ppp).round() / ppp;
+    p.galley(pos.to_pos2(), galley, color);
+}
+
+/// Style for popup menus: egui's menu style, but with item padding that matches the menu frame
+/// margin so icons and shortcut text don't hug the hover highlight.
+pub fn menu_style(style: &mut egui::Style) {
+    egui::containers::menu::menu_style(style);
+    style.spacing.button_padding = Vec2::new(MENU_PAD_X, 4.0);
+    style.spacing.item_spacing.y = 2.0;
+    style.spacing.interact_size.y = 28.0;
+}
+
+pub const MENU_PAD_X: f32 = 8.0;
+
+/// Indent non-button menu content (labels, checkboxes, sliders) to line up with button text.
+pub fn menu_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(MENU_PAD_X as i8, 2))
+        .show(ui, add)
+        .inner
+}
+
 /// A round, frameless icon button.
 pub fn icon_button(ui: &mut Ui, icon: &str, size: f32, tooltip: &str) -> Response {
     icon_button_ex(ui, icon, size, tooltip, false, true)
@@ -135,7 +167,7 @@ pub fn icon_button_ex(ui: &mut Ui, icon: &str, size: f32, tooltip: &str, active:
         } else {
             TEXT
         };
-        p.text(rect.center(), egui::Align2::CENTER_CENTER, icon, FontId::proportional(size), color);
+        paint_icon(p, rect.center(), icon, size, color);
     }
     if !tooltip.is_empty() {
         resp = resp.on_hover_text(tooltip);
@@ -181,15 +213,26 @@ pub fn skip_button(ui: &mut Ui, forward: bool, secs: f64, tooltip: &str) -> Resp
     if resp.hovered() {
         p.rect_filled(rect.shrink(2.0), CornerRadius::same(6), Color32::from_white_alpha(20));
     }
-    let icon = if forward { egui_phosphor::regular::ARROW_CLOCKWISE } else { egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE };
-    p.text(rect.center(), egui::Align2::CENTER_CENTER, icon, FontId::proportional(28.0), TEXT);
-    p.text(
-        rect.center() + Vec2::new(0.0, 1.0),
-        egui::Align2::CENTER_CENTER,
-        format!("{}", secs as i64),
-        FontId::proportional(9.5),
-        TEXT,
-    );
+    // Drawn as shapes so the number sits exactly in the middle of the ring.
+    let c = rect.center();
+    let r = 10.5;
+    let flip = if forward { -1.0 } else { 1.0 };
+    let at = |deg: f32| {
+        let t = deg.to_radians();
+        c + Vec2::new(flip * r * t.cos(), r * t.sin())
+    };
+    // A 310° arc with its opening at the upper left (upper right when mirrored).
+    let (start, end) = (-110.0_f32, 200.0_f32);
+    let pts: Vec<Pos2> = (0..=48).map(|i| at(start + (end - start) * i as f32 / 48.0)).collect();
+    p.add(egui::Shape::line(pts, Stroke::new(1.7, TEXT)));
+    // Arrowhead at the arc's start, pointing along the direction of travel.
+    let t = start.to_radians();
+    let dir = Vec2::new(flip * t.sin(), -t.cos()).normalized();
+    let perp = Vec2::new(-dir.y, dir.x);
+    let base = at(start);
+    let head = vec![base + dir * 4.0, base - dir * 1.0 + perp * 3.8, base - dir * 1.0 - perp * 3.8];
+    p.add(egui::Shape::convex_polygon(head, TEXT, Stroke::NONE));
+    paint_icon(p, c, &format!("{}", secs as i64), 9.5, TEXT);
     resp.on_hover_text(tooltip)
 }
 
