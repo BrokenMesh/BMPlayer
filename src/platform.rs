@@ -289,6 +289,8 @@ mod tests {
         ADLT_RECENT, ApplicationDocumentLists, IApplicationDocumentLists, SHARD_PATHW, SHAddToRecentDocs,
     };
     use windows::core::HSTRING;
+    use winreg::RegKey;
+    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
     fn recent_count() -> u32 {
         unsafe {
@@ -298,22 +300,49 @@ mod tests {
         }
     }
 
+    /// Windows only tracks Jump List entries for file types the program is registered for.
+    fn register_test_exe(root: &RegKey, key: &str) -> bool {
+        let exe = std::env::current_exe().unwrap();
+        let Ok((app, _)) = root.create_subkey(key) else { return false };
+        let ok = app.create_subkey(r"shell\open\command").and_then(|(c, _)| c.set_value("", &format!("\"{}\" \"%1\"", exe.display())));
+        let types = app.create_subkey("SupportedTypes").and_then(|(t, _)| t.set_value(".bmptest", &""));
+        ok.is_ok() && types.is_ok()
+    }
+
+    fn add_recent(path: &HSTRING) -> u32 {
+        unsafe { SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(path.as_ptr() as *const _)) };
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        recent_count()
+    }
+
     #[test]
     fn forget_recent_clears_jump_list_entries() {
         unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let file = std::env::temp_dir().join("bmplayer-recent-test.mkv");
-            std::fs::write(&file, b"x").unwrap();
-            let path = HSTRING::from(file.as_os_str());
-            SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(path.as_ptr() as *const _));
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            let before = recent_count();
-            super::forget_recent();
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            let after = recent_count();
-            println!("jump list recent entries: before {before}, after {after}");
-            assert_eq!(after, 0);
-            let _ = std::fs::remove_file(&file);
         }
+        let exe_name = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().into_owned();
+        let key = format!(r"Software\Classes\Applications\{exe_name}");
+        let file = std::env::temp_dir().join("bmplayer-recent-test.bmptest");
+        std::fs::write(&file, b"x").unwrap();
+        let path = HSTRING::from(file.as_os_str());
+
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+        register_test_exe(&hkcu, &key);
+        let mut before = add_recent(&path);
+        if before == 0 && register_test_exe(&hklm, &key) {
+            // Elevated processes (CI) may not see per-user registrations.
+            before = add_recent(&path);
+        }
+        super::forget_recent();
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        let after = recent_count();
+        println!("jump list recent entries: before {before}, after {after}");
+
+        let _ = hkcu.delete_subkey_all(&key);
+        let _ = hklm.delete_subkey_all(&key);
+        let _ = std::fs::remove_file(&file);
+        assert!(before > 0, "Windows recorded no Jump List entry, so the test proves nothing");
+        assert_eq!(after, 0);
     }
 }
