@@ -7,7 +7,8 @@ that step through the files in the folder. Playback goes through mpv, so every f
 HEVC/H.265 and AV1 included, with no codec packs and hardware decoding where available.
 
 BMPlayer keeps no history. Settings (volume, gallery view, sorting, seek steps, languages) are saved;
-what you watched is not.
+what you watched is not. On Windows it also removes the "Recent" section from its taskbar and Start menu
+Jump List and clears the files Windows recorded there.
 
 ## Features
 

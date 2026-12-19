@@ -125,6 +125,8 @@ mod assoc {
         icon.set_value("", &format!("\"{exe}\",0")).map_err(e)?;
         let (c, _) = prog.create_subkey(r"shell\open\command").map_err(e)?;
         c.set_value("", &cmd).map_err(e)?;
+        // FTA_NoRecentDocs: Explorer doesn't add files opened through this ProgID to Recent.
+        prog.set_value("EditFlags", &0x0010_0000u32).map_err(e)?;
 
         let (app, _) = hkcu.create_subkey(APP_KEY).map_err(e)?;
         app.set_value("FriendlyAppName", &"BMPlayer").map_err(e)?;
@@ -242,3 +244,76 @@ mod assoc {
 pub use assoc::{open_default_apps, register as register_file_types, unregister as unregister_file_types};
 #[cfg(windows)]
 pub use assoc::register_for as register_file_types_for;
+
+// ---------------------------------------------------------------------------
+// No history: keep Windows from listing opened files in BMPlayer's Jump List
+
+/// Hide the "Recent" category of BMPlayer's taskbar / Start menu Jump List and delete the
+/// entries Windows recorded there (Explorer and the file dialogs add every file they open).
+#[cfg(windows)]
+pub fn forget_recent() {
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::Common::IObjectArray;
+    use windows::Win32::UI::Shell::{
+        ApplicationDestinations, DestinationList, IApplicationDestinations, ICustomDestinationList,
+    };
+    unsafe {
+        let init = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // A committed custom list that doesn't append KDC_RECENT replaces the default one,
+        // which always shows Recent.
+        if let Ok(list) = CoCreateInstance::<_, ICustomDestinationList>(&DestinationList, None, CLSCTX_INPROC_SERVER) {
+            let mut slots = 0u32;
+            if list.BeginList::<IObjectArray>(&mut slots).is_ok() {
+                let _ = list.CommitList();
+            }
+        }
+        if let Ok(d) = CoCreateInstance::<_, IApplicationDestinations>(&ApplicationDestinations, None, CLSCTX_INPROC_SERVER) {
+            let _ = d.RemoveAllDestinations();
+        }
+        if init.is_ok() {
+            CoUninitialize();
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn forget_recent() {}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx};
+    use windows::Win32::UI::Shell::Common::IObjectArray;
+    use windows::Win32::UI::Shell::{
+        ADLT_RECENT, ApplicationDocumentLists, IApplicationDocumentLists, SHARD_PATHW, SHAddToRecentDocs,
+    };
+    use windows::core::HSTRING;
+
+    fn recent_count() -> u32 {
+        unsafe {
+            let lists: IApplicationDocumentLists =
+                CoCreateInstance(&ApplicationDocumentLists, None, CLSCTX_INPROC_SERVER).unwrap();
+            lists.GetList::<IObjectArray>(ADLT_RECENT, 0).and_then(|a| a.GetCount()).unwrap_or(0)
+        }
+    }
+
+    #[test]
+    fn forget_recent_clears_jump_list_entries() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let file = std::env::temp_dir().join("bmplayer-recent-test.mkv");
+            std::fs::write(&file, b"x").unwrap();
+            let path = HSTRING::from(file.as_os_str());
+            SHAddToRecentDocs(SHARD_PATHW.0 as u32, Some(path.as_ptr() as *const _));
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let before = recent_count();
+            super::forget_recent();
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            let after = recent_count();
+            println!("jump list recent entries: before {before}, after {after}");
+            assert_eq!(after, 0);
+            let _ = std::fs::remove_file(&file);
+        }
+    }
+}

@@ -32,6 +32,8 @@ fn main() -> eframe::Result {
     if install::is_installed_copy() {
         install::cleanup_old_files();
     }
+    // Windows records every file Explorer opens with us; drop it (also in a forwarding instance).
+    platform::forget_recent();
 
     let paths: Vec<PathBuf> = std::env::args_os().skip(1).filter(|a| !a.to_string_lossy().starts_with("--")).map(PathBuf::from).collect();
     let paths: Vec<PathBuf> = paths.into_iter().map(|p| std::path::absolute(&p).unwrap_or(p)).collect();

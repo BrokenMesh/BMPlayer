@@ -960,6 +960,8 @@ impl eframe::App for App {
         }
         self.settings.save();
         self.player = None;
+        // Files opened through the file dialogs this session were added to the Jump List.
+        crate::platform::forget_recent();
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
